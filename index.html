@@ -219,7 +219,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* ================= хранилище: облако Telegram (≤4096 символов на ключ), иначе память браузера ================= */
 const TG = window.Telegram && window.Telegram.WebApp;
-const APP_V = '01.12a';  // версия файла — видно в шапке, чтобы отличать кэш от свежей
+const APP_V = '01.12b';  // версия файла — видно в шапке, чтобы отличать кэш от свежей
 const CS = TG && TG.CloudStorage && TG.isVersionAtLeast && TG.isVersionAtLeast('6.9') ? TG.CloudStorage : null;
 const PART = 4000;
 const K_EX='exlib', K_TPL='tpls', K_DAYS='days', K_DRAFT='draft3';   // ключи v3 (старые ex/tpl/idx/cur от v1–v2 не трогаем)
@@ -244,8 +244,11 @@ function rawDel(keys){ if(!keys.length) return Promise.resolve(); if(!CS){ keys.
 async function getJ(key, def){ const v=(await rawGet([key]))[key]; if(!v) return def; let s=v;
   if(v.charAt(0)==='§'){ const n=+v.slice(1), ks=[]; for(let i=1;i<=n;i++) ks.push(key+'__'+i); const p=await rawGet(ks); s=ks.map(k=>p[k]||'').join(''); }
   try{ return JSON.parse(s); }catch(e){ return def; } }
-async function setJ(key, obj){ const s=JSON.stringify(obj); if(s.length<=PART) return rawSet(key,s);
-  const n=Math.ceil(s.length/PART); for(let i=1;i<=n;i++) await rawSet(key+'__'+i, s.slice((i-1)*PART,i*PART)); return rawSet(key,'§'+n); }
+// 01.12b: облако Телеграма считает лимит 4096 в БАЙТАХ (кириллица = 2 байта) → режем куски по байтам, не по символам
+const PARTB = 3900, bLen = x => unescape(encodeURIComponent(x)).length;
+function cutB(s){ const out=[]; let cur='', b=0; for(const ch of s){ const n=bLen(ch); if(b+n>PARTB){ out.push(cur); cur=''; b=0; } cur+=ch; b+=n; } if(cur||!out.length) out.push(cur); return out; }
+async function setJ(key, obj){ const s=JSON.stringify(obj); if(bLen(s)<=PARTB) return rawSet(key,s);
+  const parts=cutB(s); for(let i=0;i<parts.length;i++) await rawSet(key+'__'+(i+1), parts[i]); return rawSet(key,'§'+parts.length); }
 async function delJ(key){ const v=(await rawGet([key]))[key]; const ks=[key]; if(v && v.charAt(0)==='§') for(let i=1;i<=+v.slice(1);i++) ks.push(key+'__'+i); return rawDel(ks); }
 function hap(t){ try{ TG && TG.HapticFeedback && (t==='ok'?TG.HapticFeedback.notificationOccurred('success'):TG.HapticFeedback.selectionChanged()); }catch(e){} }
 function toast(m,ms){ const t=$('toast'); t.textContent=m; t.style.display='block'; clearTimeout(toast.h); toast.h=setTimeout(()=>t.style.display='none',ms||2400); }
