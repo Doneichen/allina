@@ -219,7 +219,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* ================= хранилище: облако Telegram (≤4096 символов на ключ), иначе память браузера ================= */
 const TG = window.Telegram && window.Telegram.WebApp;
-const APP_V = '19.11c';  // версия файла — видно в шапке, чтобы отличать кэш от свежей
+const APP_V = '01.12a';  // версия файла — видно в шапке, чтобы отличать кэш от свежей
 const CS = TG && TG.CloudStorage && TG.isVersionAtLeast && TG.isVersionAtLeast('6.9') ? TG.CloudStorage : null;
 const PART = 4000;
 const K_EX='exlib', K_TPL='tpls', K_DAYS='days', K_DRAFT='draft3';   // ключи v3 (старые ex/tpl/idx/cur от v1–v2 не трогаем)
@@ -229,11 +229,15 @@ const pref = { get(k,d){ try{ const v=localStorage.getItem('allina_p_'+k); retur
 let LDN = 1, LDT = null;  // 1 = держим кружок до конца стартовой загрузки
 const ldi = (st, t) => { const i = document.getElementById('ldi'); if (i) { i.className = 'ldi ldi-' + st; i.title = t; } };
 const ldEnd = () => { if (--LDN > 0) return; clearTimeout(LDT); LDT = setTimeout(() => { if (LDN <= 0) ldi('ok', CS ? 'всё в облаке' : 'сохранено в телефоне'); }, 250); };
+// 01.12a: тап по значку облака показывает текст ошибки
+document.addEventListener('click', e => { const t = e.target; if (t && t.id === 'ldi') { const m = t.title || ''; try { Telegram.WebApp.showAlert(m); } catch (_) { alert(m); } } });
 const ldTrack = pr => { LDN++; clearTimeout(LDT); ldi('spin', 'обмен с облаком…');
   return pr.then(v => { ldEnd(); return v; }, e => { LDN = Math.max(0, LDN - 1); clearTimeout(LDT); ldi('err', 'облако не ответило: ' + (e && e.message || e)); throw e; }); };
 function rawGet(keys){ if(!keys.length) return Promise.resolve({});
   if(!CS){ const o={}; keys.forEach(k=>o[k]=LS.get(k)||''); return Promise.resolve(o); }
-  return ldTrack(new Promise((res,rej)=>CS.getItems(keys,(err,v)=>err?rej(err):res(v||{})))); }
+  const once=()=>new Promise((res,rej)=>CS.getItems(keys,(err,v)=>err?rej(err):res(v||{})));
+  // 01.12a: облако Телеграма иногда отвечает ошибкой — пробуем ещё 2 раза с паузой
+  return ldTrack(once().catch(()=>new Promise(r=>setTimeout(r,1500)).then(once)).catch(()=>new Promise(r=>setTimeout(r,3000)).then(once))); }
 function rawSet(k,v){ if(!CS){ LS.set(k,v); return Promise.resolve(); } return ldTrack(new Promise((res,rej)=>CS.setItem(k,v,err=>err?rej(err):res()))); }
 function rawDel(keys){ if(!keys.length) return Promise.resolve(); if(!CS){ keys.forEach(k=>LS.del(k)); return Promise.resolve(); }
   return ldTrack(new Promise((res,rej)=>CS.removeItems(keys,err=>err?rej(err):res()))); }
@@ -1931,7 +1935,7 @@ $('nav').onclick=e=>{ const b=e.target.closest('button[data-tab]'); if(!b) retur
 /* ================= старт ================= */
 (async()=>{
   try{ TG && TG.ready(); TG && TG.expand(); TG && /^(tdesktop|macos)$/.test(TG.platform) && TG.requestFullscreen && TG.isVersionAtLeast('8.0') && TG.requestFullscreen(); }catch(e){}
-  try{ await load(); }catch(e){ LDN=0; ldi('err','не загрузилось'); $('app').innerHTML='<div class="card">Не удалось загрузить данные: '+esc(e&&e.message||e)+'</div>'; return; }
+  try{ await load(); }catch(e){ LDN=0; ldi('err','не загрузилось: '+(e&&e.message||e)); $('app').innerHTML='<div class="card">Не удалось загрузить данные: '+esc(e&&e.message||e)+'</div>'; return; }
   try{ const cl=(await rawGet(['cardio_live'])).cardio_live; const o=cl?JSON.parse(cl):null, loc=cdGet();
     if(o && o.phase && (o.ts||0)>(loc.ts||0)){ pref.set('cardio',cl);
       if(o.phase!=='idle'){ gmode='cardio'; pref.set('gmode','cardio'); TAB='gym'; pref.set('tab','gym'); gv='new'; pref.set('gv','new'); } } }catch(e){}
