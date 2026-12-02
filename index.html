@@ -221,7 +221,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* ================= хранилище: облако Telegram (≤4096 символов на ключ), иначе память браузера ================= */
 const TG = window.Telegram && window.Telegram.WebApp;
-const APP_V = '02.12b';  // версия файла — видно в шапке, чтобы отличать кэш от свежей
+const APP_V = '02.12c';  // версия файла — видно в шапке, чтобы отличать кэш от свежей
 const CS = TG && TG.CloudStorage && TG.isVersionAtLeast && TG.isVersionAtLeast('6.9') ? TG.CloudStorage : null;
 const PART = 4000;
 const K_EX='exlib', K_TPL='tpls', K_DAYS='days', K_DRAFT='draft3';   // ключи v3 (старые ex/tpl/idx/cur от v1–v2 не трогаем)
@@ -1496,7 +1496,8 @@ function medDayCard(d) {
   const due = medDue(d), t = today(), isT = d === t;
   let h = '<div class="card"><div class="row"><h2 style="margin:0">' + (isT ? '💊 Сегодня' : '💊 ' + esc(dm(d)) + ', ' + esc(wd(d))) + '</h2>'
     + (isT ? '<span class="sub">' + esc(wd(d)) + '</span>' : '<button class="ghost" data-md="today">к сегодня</button>') + '</div>';
-  if (d < MEDS.start) h += '<div class="sub" style="margin-top:8px">Курс начинается ' + esc(dmy(MEDS.start)) + '.</div>';
+  if (d < MEDS.start) h += '<div class="sub" style="margin-top:8px">Курс начинается ' + esc(dmy(MEDS.start)) + ' — с этого дня тут ставишь галочки:</div>'
+    + medDue(MEDS.start).map(it => '<div style="display:flex;align-items:center;gap:10px;margin-top:8px;padding:12px;border-radius:12px;background:var(--bg2);opacity:.55"><span style="font-size:22px">⬜️</span><span><b>' + esc(it.ic + ' ' + it.n) + '</b><br><span class="sub">' + esc(it.dose) + '</span></span></div>').join('');
   else if (!due.length) h += '<div class="sub" style="margin-top:8px">' + (dDiff(MEDS.start, d) >= MEDS.weeks * 7 ? 'Курс закончен 🎉 Пора на пересдачу.' : 'Сегодня по графику ничего — следующий приём завтра.') + '</div>';
   else h += due.map(it => { const on = medTaken(d, it.id);
     return '<button data-mt="' + it.id + '" data-mdd="' + d + '" style="display:flex;width:100%;align-items:center;gap:10px;margin-top:8px;text-align:left;padding:12px;'
@@ -1519,10 +1520,12 @@ function medCal() {
   return h + '</div><div class="sub" style="margin-top:8px">🟩 всё выпито · 🟧 частично · 🟥 пропуск · • сколько по графику. Нажми на день, чтобы отметить задним числом.</div></div>';
 }
 function medInfo() {
-  let h = '<div class="card"><h2>📋 Как пить</h2>' + MEDS.items.map(it => '<div style="margin:0 0 10px"><b>' + esc(it.ic + ' ' + it.n) + '</b> — ' + esc(it.dose) + ', '
+  const op = pref.get('medinfo', '0') === '1';
+  let h = '<div class="card"><button data-minfo="1" style="display:flex;width:100%;align-items:center;justify-content:space-between;background:none;padding:0;text-align:left"><h2 style="margin:0">📋 Как пить</h2><span class="sub" style="font-size:18px">' + (op ? '▾' : '▸') + '</span></button>'
+    + (op ? '<div style="margin-top:10px">' : '<div style="display:none">') + MEDS.items.map(it => '<div style="margin:0 0 10px"><b>' + esc(it.ic + ' ' + it.n) + '</b> — ' + esc(it.dose) + ', '
     + (it.every === 1 ? 'каждый день' : 'через день') + '<div class="sub">' + esc(it.when) + '; ' + esc(it.how) + '</div></div>').join('')
     + '<div style="margin:4px 0 8px"><b>🚫 Не рядом с железом</b> (разнос ' + MEDS.gap + ' часа):<div class="sub">' + esc(MEDS.avoid.join(' · ')) + '</div></div>'
-    + '<div><b>💡 Важно</b>' + MEDS.notes.map(x => '<div class="sub">• ' + esc(x) + '</div>').join('') + '</div>';
+    + '<div><b>💡 Важно</b>' + MEDS.notes.map(x => '<div class="sub">• ' + esc(x) + '</div>').join('') + '</div></div>';
   h += '<div class="row" style="margin-top:10px"><span class="sub">Начало курса</span>' + (mEdit ? '<input type="date" id="m-start" value="' + esc(MEDS.start) + '" style="width:auto">' : '<b>' + esc(dmy(MEDS.start)) + '</b>')
     + '<button class="ghost" data-medit="1">' + (mEdit ? 'готово' : 'изменить') + '</button></div></div>';
   h += medLabs();
@@ -1539,7 +1542,8 @@ async function renderMeds() {
   $('app').innerHTML = head + medDayCard(mSel || t) + medCal() + medInfo();
 }
 $('app').addEventListener('click', async e => {
-  if (TAB !== 'meds') return; const b = e.target.closest('[data-mt],[data-mday],[data-mm],[data-md],[data-medit],[data-mlab],[data-mlsave]'); if (!b) return; const d = b.dataset;
+  if (TAB !== 'meds') return; const b = e.target.closest('[data-mt],[data-mday],[data-mm],[data-md],[data-medit],[data-mlab],[data-mlsave],[data-minfo]'); if (!b) return; const d = b.dataset;
+  if (d.minfo) { pref.set('medinfo', pref.get('medinfo', '0') === '1' ? '0' : '1'); renderMeds(); hap(); return; }
   if (d.mlab) { mLab = mLab ? null : { d: today() }; renderMeds(); hap(); return; }
   if (d.mlsave) { const dd = ($('ml-d') || {}).value || today(), v = {}; (MEDS.ind || []).forEach((x, i) => { const n = rnum(($('ml-' + i) || {}).value); if (n != null) v[x.n] = n; });
     if (!Object.keys(v).length) { toast('Впиши хотя бы одно значение'); return; }
