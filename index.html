@@ -241,7 +241,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* ================= хранилище: облако Telegram (≤4096 символов на ключ), иначе память браузера ================= */
 const TG = window.Telegram && window.Telegram.WebApp;
-const APP_V = '10.12c';  // версия файла — видно в шапке, чтобы отличать кэш от свежей
+const APP_V = '10.12d';  // версия файла — видно в шапке, чтобы отличать кэш от свежей
 const CS = TG && TG.CloudStorage && TG.isVersionAtLeast && TG.isVersionAtLeast('6.9') ? TG.CloudStorage : null;
 const PART = 4000;
 const K_EX='exlib', K_TPL='tpls', K_DAYS='days', K_DRAFT='draft3';   // ключи v3 (старые ex/tpl/idx/cur от v1–v2 не трогаем)
@@ -973,7 +973,7 @@ function weekDef() {
   return {def: Math.round(def), n};
 }
 /* ---------- база продуктов (base.json рядом со страницей, грузится при первом поиске) ---------- */
-let BASE = null, baseP = null;
+let BASE = null, baseP = null, BASEPCT = 0, BASEINFO = '', BASEV = '';
 // [имя, источник, ккал, Б, Ж, У, клетч, код, группа, порция г] — типовые значения на 100 г (оценка по рецептурам, сверяй с этикеткой)
 const EXTRA_BASE = [
  ['Сосиска в тесте (печёная)', 'Типовое', 280, 9.5, 15, 27, 1.2, '', 'Хлеб и выпечка', 100],
@@ -1000,9 +1000,7 @@ const EXTRA_BASE = [
 ];
 function loadBase() {
   if (BASE) return Promise.resolve(BASE);
-  if (!baseP) baseP = fetch('base.json').then(r => r.json()).then(j => { const have = new Set(j.rows.map(r => r[0] + '|' + r[1]));
-    BASE = j.rows.concat(EXTRA_BASE.filter(r => !have.has(r[0] + '|' + r[1]))).map((r, i) => ({id: 'b' + i, n: r[0], b: r[1], k: r[2], p: r[3], f: r[4], c: r[5], fib: r[6] || 0, code: r[7] || '', grp: r[8] || '', g: r[9] || null, src: 'base', _s: norm(r[0] + ' ' + (r[1] || ''))})); return BASE; })
-    .catch(e => { baseP = null; throw e; });
+  if (!baseP) baseP = baseBoot().catch(e => { baseP = null; BASEPCT = 0; throw e; });
   return baseP;
 }
 const norm = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1266,9 +1264,9 @@ function readRec() { if (!RED) return; const n = $('r-n'); if (n) RED.n = n.valu
 function foodBase() {
   const words = norm(pbQ).split(' ').filter(Boolean);
   let list = []; if (BASE && words.length) list = searchList(pbQ).base;
-  return '<div class="card"><h2>База продуктов</h2><div class="sub">' + (BASE ? BASE.length + ' позиций' : '24 тыс. позиций') + ': USDA (базовые продукты), магазины (Open Food Facts — сверяй с упаковкой), фастфуд (официальные таблицы сетей). Тап — в дневник.</div>'
+  return '<div class="card"><h2>База продуктов</h2><div class="sub">' + (BASE ? BASE.length + ' позиций' + (BASEINFO ? ' (' + BASEINFO + ')' : '') : '24 тыс. позиций') + ': USDA (базовые продукты), магазины (Open Food Facts — сверяй с упаковкой), фастфуд (официальные таблицы сетей). Тап — в дневник.</div>'
     + '<input id="pb-q" style="margin-top:8px" placeholder="поиск: овсянка, Простоквашино, чизбургер…" value="' + esc(pbQ) + '" autocomplete="off"></div>'
-    + '<div class="card" id="pb-res">' + (!words.length ? '<div class="sub">Начни вводить название</div>' : !BASE ? '<div class="sub">Загружаю базу…</div>' : list.length ? list.map(x => '<button class="fr" data-fx="bpick" data-a="' + esc(x.id) + '"><span>' + esc(x.n) + (x.b ? '<small> · ' + esc(x.b) + '</small>' : '') + '<small class="sub"><br>' + Math.round(x.k) + ' ккал · Б' + n1(x.p) + ' Ж' + n1(x.f) + ' У' + n1(x.c) + ' / 100 г' + (x.g ? ' · порция ' + Math.round(x.g) + ' г' : '') + '</small></span></button>').join('') : '<div class="sub">Ничего не нашлось</div>') + '</div>';
+    + '<div class="card" id="pb-res">' + (!words.length ? '<div class="sub">Начни вводить название</div>' : !BASE ? bLine(null, 'pb-bprog') : list.length ? list.map(x => '<button class="fr" data-fx="bpick" data-a="' + esc(x.id) + '"><span>' + esc(x.n) + (x.b ? '<small> · ' + esc(x.b) + '</small>' : '') + '<small class="sub"><br>' + Math.round(x.k) + ' ккал · Б' + n1(x.p) + ' Ж' + n1(x.f) + ' У' + n1(x.c) + ' / 100 г' + (x.g ? ' · порция ' + Math.round(x.g) + ' г' : '') + '</small></span></button>').join('') : '<div class="sub">Ничего не нашлось</div>') + '</div>';
 }
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-fx],[data-pv]'); if (!b || TAB !== 'food') return; const d = b.dataset;
@@ -1287,8 +1285,7 @@ document.addEventListener('click', async e => {
 });
 let pbT = null;
 document.addEventListener('input', e => {
-  if (e.target.id === 'pb-q') { pbQ = e.target.value; clearTimeout(pbT); pbT = setTimeout(async () => { if (pbQ && !BASE) { try { await loadBase(); } catch (er) {} }
-    const r = $('pb-res'); if (r) { const tmp = document.createElement('div'); tmp.innerHTML = foodBase(); r.innerHTML = tmp.querySelector('#pb-res').innerHTML; } }, 250); }
+  if (e.target.id === 'pb-q') { pbQ = e.target.value; clearTimeout(pbT); pbT = setTimeout(() => { if (pbQ && !BASE) loadBase().then(pbRef, () => {}); pbRef(); }, 250); }
   if (e.target.dataset && e.target.dataset.ri != null && RED) { readRec(); const c = document.querySelector('.calc'); if (c) { const tmp = document.createElement('div'); tmp.innerHTML = recEditor(); c.innerHTML = tmp.querySelector('.calc').innerHTML; } }
   if (e.target.id === 'r-w' && RED) { readRec(); const c = document.querySelector('.calc'); if (c) { const tmp = document.createElement('div'); tmp.innerHTML = recEditor(); c.innerHTML = tmp.querySelector('.calc').innerHTML; } }
 });
@@ -1454,7 +1451,7 @@ document.addEventListener('click', async e => {
 let qT = null;
 document.addEventListener('input', e => {
   if (!SH) return;
-  if (e.target.id === 's-q') { SH.q = e.target.value; clearTimeout(qT); qT = setTimeout(async () => { if (SH.q && !BASE) { try { await loadBase(); } catch (er) { SH.msg = 'База не загрузилась — проверь интернет'; SH.msgc = 'warn'; } }
+  if (e.target.id === 's-q') { SH.q = e.target.value; clearTimeout(qT); qT = setTimeout(() => {
     const pos = e.target.selectionStart; renderSheet(); const q = $('s-q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (er) {} } }, 250); }
   if (e.target.id === 's-g' && SH.item) $('s-calc').innerHTML = calcLine(SH.item, e.target.value);
 });
@@ -1490,7 +1487,7 @@ function shBody(s) {
   if (tab === 'r') { const L = RECS.filter(r => (r.ing || []).length).map(recItem).filter(x => !hit || hit(x));
     return L.length ? shH('📖 Рецепты · КБЖУ на 100 г готового') + L.map(x => shLi(x, 'rec')).join('') : '<div class="sub" style="margin-top:8px">' + (q ? 'Такого рецепта нет.' : 'Рецептов пока нет — их заводят в Еда → Рецепты.') + '</div>'; }
   if (tab === 'b') {
-    if (!BASE) { if (!s.bErr) shBase(); return '<div class="sub" style="margin-top:8px">' + (s.bErr ? 'База не загрузилась — проверь интернет и открой вкладку ещё раз.' : 'Загружаю базу…') + '</div>'; }
+    if (!BASE) { if (!s.bErr) shBase(); return bLine(s, 's-bprog'); }
     const k = isCode ? '' : s.bk || '', w0 = stem(norm(q).split(' ')[0] || ''), L = bSorted(k).filter(x => !hit || hit(x));
     if (q && !isCode) L.sort((a, b) => (nt(a).startsWith(w0) ? 0 : 1) - (nt(b).startsWith(w0) ? 0 : 1));
     return '<div class="chips sc">' + bKinds().map(([v, l]) => '<button class="chip' + (k === v ? ' on' : '') + '" data-sx="bk" data-a="' + esc(v) + '">' + esc(l) + '</button>').join('') + '</div>'
@@ -1503,11 +1500,12 @@ function shBody(s) {
       + (R.length || F.length ? '' : '<div class="sub" style="margin-top:8px">Здесь появится то, что ты ешь. Пока найди поиском, полистай «🔎 База» или нажми 📷.</div>'); }
   const r = isCode ? {mine: PRODS.filter(hit), base: BASE ? BASE.filter(hit).slice(0, 20) : [], rec: []} : searchList(q);
   return (r.rec.length ? shH('📖 Рецепты') + r.rec.map(x => shLi(x, 'rec')).join('') : '') + (r.mine.length ? shH('📋 Мои продукты') + r.mine.map(x => shLi(x, 'mine')).join('') : '')
-    + (!BASE ? '<div class="sub" style="margin-top:8px">Загружаю базу…</div>' : r.base.length ? shH('🔎 База') + r.base.map(x => shLi(x, 'base')).join('') : '')
+    + (!BASE ? (s.bErr ? '' : shBase(), bLine(s, 's-bprog')) : r.base.length ? shH('🔎 База') + r.base.map(x => shLi(x, 'base')).join('') : '')
     + (BASE && !r.rec.length && !r.mine.length && !r.base.length ? shNone(isCode ? (isWeight(q) ? WMSG : 'У тебя и в базе такого кода нет — нажми «🏷 Найти по штрих-коду», поищу в Open Food Facts.') : 'Ничего не нашлось. Попробуй короче или добавь свой.', q) : '');
 }
 function shList() { const r = $('s-res'); if (r && SH && SH.mode === 'search') r.innerHTML = shBody(SH); }
-function shBase() { loadBase().then(() => shList(), () => { if (SH) { SH.bErr = 1; shList(); } }); }
+let SHB = null;
+function shBase() { const p = loadBase(); if (p === SHB) return; SHB = p; p.then(() => shList(), () => { SHB = null; if (SH) { SH.bErr = 1; shList(); } }); }
 function prodRead(self) {
   const n = $('p-n').value.replace(/\s+/g, ' ').trim(), code = $('p-code').value.replace(/\s+/g, '');
   const num = (id, max, opt) => { const t = $(id).value.trim(); if (!t) return opt ? 0 : null; if (!/^\d{1,3}(?:[.,]\d{1,2})?$/.test(t)) return null; const v = +t.replace(',', '.'); return v <= max ? v : null; };
@@ -1610,7 +1608,7 @@ $('bov').addEventListener('click', e => { const t = e.target; if (t.closest('#bo
 $('camdot').addEventListener('click', () => camClose(1));
 document.addEventListener('visibilitychange', () => { if (document.hidden) camOff(); });
 window.addEventListener('pagehide', () => camOff());
-$('nav').addEventListener('click', e => { if (e.target && e.target.closest && e.target.closest('button[data-tab]')) camOff(); });
+$('nav').addEventListener('click', e => { const b = e.target && e.target.closest && e.target.closest('button[data-tab]'); if (b) { camOff(); if (b.dataset && b.dataset.tab === 'food') basePrefetch(); } });
 try { TG && TG.onEvent && TG.onEvent('deactivated', () => camOff()); } catch (e) {}
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-sx]'); if (!b || !SH) return; const d = b.dataset;
@@ -1620,6 +1618,55 @@ document.addEventListener('click', e => {
   if (d.sx === 'bk') { SH.bk = d.a; SH.bn = 60; shList(); hap(); return; }
   if (d.sx === 'more') { SH.bn = (SH.bn || 60) + 60; shList(); }
 });
+/* ---------- 10.12d: база — фоновая загрузка, кэш в IndexedDB, сборка кусками ---------- */
+const BCV = 1, BCHUNK = 2000;
+const yld = () => new Promise(r => setTimeout(r, 0));
+const idle = f => { try { if (window.requestIdleCallback) return requestIdleCallback(f, {timeout: 3000}); } catch (e) {} return setTimeout(f, 400); };
+function bProg(p) { BASEPCT = Math.max(BASEPCT, Math.min(100, Math.round(p))); const t = '🔎 База загружается… ' + BASEPCT + '%'; ['s-bprog', 'pb-bprog'].forEach(i => { const e = $(i); if (e) e.textContent = t; }); }
+const bLine = (s, id) => '<div class="sub" id="' + id + '" style="margin-top:8px">' + (s && s.bErr ? 'База не загрузилась — проверь интернет и нажми вкладку ещё раз.' : '🔎 База загружается… ' + BASEPCT + '%') + '</div>';
+function bIdb() { return new Promise((res, rej) => { let done = 0, q; const fin = (ok, v) => { if (done) { if (ok && v) try { v.close(); } catch (e) {} return; } done = 1; ok ? res(v) : rej(v); };
+  setTimeout(() => fin(0, new Error('idb timeout')), 1500);
+  try { if (!window.indexedDB) return fin(0, new Error('no idb')); q = indexedDB.open('allina-base', 1); } catch (e) { return fin(0, e); }
+  q.onupgradeneeded = () => { try { q.result.createObjectStore('b'); } catch (e) {} };
+  q.onsuccess = () => fin(1, q.result); q.onerror = () => fin(0, q.error || new Error('idb')); q.onblocked = () => fin(0, new Error('idb blocked')); }); }
+function bIdbReq(mode, f) { return bIdb().then(db => new Promise((res, rej) => { let t, r;
+  try { t = db.transaction('b', mode); r = f(t.objectStore('b')); } catch (e) { try { db.close(); } catch (er) {} return rej(e); }
+  t.oncomplete = () => { db.close(); res(r && r.result); }; t.onerror = t.onabort = () => { try { db.close(); } catch (e) {} rej(t.error || new Error('idb')); }; })); }
+async function bVer(txt) {
+  try { if (window.crypto && crypto.subtle && window.TextEncoder) { const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)));
+    return 'h' + BCV + '-' + Array.from(d.slice(0, 8), b => b.toString(16).padStart(2, '0')).join(''); } } catch (e) {}
+  let x = 2166136261; for (let i = 0; i < txt.length; i += 7) x = Math.imul(x ^ txt.charCodeAt(i), 16777619);
+  return 'l' + BCV + '-' + txt.length + '-' + (x >>> 0).toString(16);
+}
+async function bBuild(txt, S, vt, p0) {
+  const j = JSON.parse(txt), have = new Set(j.rows.map(r => r[0] + '|' + r[1])), R = j.rows.concat(EXTRA_BASE.filter(r => !have.has(r[0] + '|' + r[1]))), n = R.length, out = new Array(n), s = S && S.length === n ? S : null;
+  bProg(p0); await yld();
+  for (let i = 0; i < n; i += BCHUNK) { const e = Math.min(n, i + BCHUNK);
+    for (let k = i; k < e; k++) { const r = R[k]; out[k] = {id: 'b' + k + vt, n: r[0], b: r[1], k: r[2], p: r[3], f: r[4], c: r[5], fib: r[6] || 0, code: r[7] || '', grp: r[8] || '', g: r[9] || null, src: 'base', _s: s ? s[k] : norm(r[0] + ' ' + (r[1] || ''))}; }
+    bProg(p0 + (100 - p0) * e / n); await yld(); }
+  return out;
+}
+const bTag = v => '.' + v.slice(-4);
+function bSave(v, txt, b) { return bIdbReq('readwrite', st => st.put({v, txt, s: b.map(x => x._s).join('\n'), n: b.length, at: Date.now()}, 'base')).catch(() => {}); }
+function bReady() { BKS = null; BSORT = {}; bProg(100); shList(); pbRef(); }
+function pbRef() { const r = $('pb-res'); if (!r) return; const tmp = document.createElement('div'); tmp.innerHTML = foodBase(); const x = tmp.querySelector('#pb-res'); if (x) r.innerHTML = x.innerHTML; }
+async function baseBoot() {
+  const t0 = Date.now(); bProg(2); let c = null;
+  try { c = await bIdbReq('readonly', st => st.get('base')); } catch (e) {}
+  if (c && c.v && typeof c.txt === 'string' && typeof c.s === 'string') {
+    try { bProg(15); const b = await bBuild(c.txt, c.s.split('\n'), bTag(c.v), 20); c = {v: c.v};
+      BASE = b; BASEV = c.v; BASEINFO = 'с телефона за ' + n1((Date.now() - t0) / 1000) + ' с'; bReady(); idle(() => bRevalidate(c.v)); return BASE; } catch (e) {}
+  }
+  const r = await fetch('base.json'); if (!r.ok) throw new Error('база: HTTP ' + r.status);
+  const txt = await r.text(); bProg(40); const v = await bVer(txt), b = await bBuild(txt, null, bTag(v), 45);
+  BASE = b; BASEV = v; BASEINFO = 'из сети за ' + n1((Date.now() - t0) / 1000) + ' с'; bReady(); idle(() => bSave(v, txt, b)); return BASE;
+}
+async function bRevalidate(v0) {
+  try { const r = await fetch('base.json'); if (!r.ok) return; const txt = await r.text(), v = await bVer(txt); if (v === v0) return;
+    const b = await bBuild(txt, null, bTag(v), 100); BASE = b; BASEV = v; BASEINFO += ' · обновлена'; bReady(); await bSave(v, txt, b); } catch (e) {}
+}
+function basePrefetch() { if (!BASE && !baseP) idle(() => { if (!BASE && !baseP) loadBase().catch(() => {}); }); }
+setTimeout(() => { let sp = ''; try { sp = location.search + ' ' + ((TG && TG.initDataUnsafe && TG.initDataUnsafe.start_param) || ''); } catch (e) {} if (TAB === 'food' && !/meds/.test(sp)) basePrefetch(); }, 1500);
 /* ================= 💊 Приём: курс лекарств — схема, отметки «выпила», календарь, анализы (02.12a) ================= */
 // Схема и анализы НЕ лежат в коде открытым текстом (страница публичная): они в <script id="medseed">, зашифрованы её Telegram ID,
 // при первом открытии расшифровываются и кладутся в её облако (ключ meds). Дальше всё живёт только у неё.
