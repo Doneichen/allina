@@ -241,7 +241,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* ================= хранилище: облако Telegram (≤4096 символов на ключ), иначе память браузера ================= */
 const TG = window.Telegram && window.Telegram.WebApp;
-const APP_V = '10.12d';  // версия файла — видно в шапке, чтобы отличать кэш от свежей
+const APP_V = '10.12e';  // версия файла — видно в шапке, чтобы отличать кэш от свежей
 const CS = TG && TG.CloudStorage && TG.isVersionAtLeast && TG.isVersionAtLeast('6.9') ? TG.CloudStorage : null;
 const PART = 4000;
 const K_EX='exlib', K_TPL='tpls', K_DAYS='days', K_DRAFT='draft3';   // ключи v3 (старые ex/tpl/idx/cur от v1–v2 не трогаем)
@@ -1003,21 +1003,19 @@ function loadBase() {
   if (!baseP) baseP = baseBoot().catch(e => { baseP = null; BASEPCT = 0; throw e; });
   return baseP;
 }
-const norm = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+const norm = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/(\d)\s*,\s*(?=\d)/g, '$1.').replace(/(\d)\s+%/g, '$1%')
+  .replace(/(\d)\.(?=\d)/g, '$1\u0001').replace(/(\d)%/g, '$1\u0002').replace(/[^a-zа-я0-9\u0001\u0002 ]+/g, ' ').replace(/\u0001/g, '.').replace(/\u0002/g, '%').replace(/\s+/g, ' ').trim();
 const STOPW = new Set(['в', 'во', 'с', 'со', 'и', 'на', 'из', 'по', 'для', 'без', 'от', 'к', 'у', 'а']);
 const stem = w => w.length >= 6 ? w.slice(0, -2) : w.length >= 4 ? w.slice(0, -1) : w;  // грубая основа: сосиска→сосис, тесте→тест
 function searchList(q) {
-  const all = norm(q).split(' ').filter(Boolean), sw = all.filter(w => !STOPW.has(w)), words = (sw.length ? sw : all).map(stem);
-  const hit = x => { const t = nt(x); return words.every(w => t.includes(w)); };
-  const recent = words.length ? [] : PRODS.filter(x => x.ts).sort((a, b) => b.ts - a.ts).slice(0, 4);  // 16.11c: «🕘 Недавние» (просьба Данича msg 7489)
-  const mine = PRODS.filter(x => (!words.length || hit(x)) && !recent.includes(x)).sort((a, b) => (b.cnt || 0) - (a.cnt || 0)).slice(0, words.length ? 30 : 40);
-  const sc = x => (nt(x).startsWith(words[0]) ? 0 : 2) + (x.b === 'USDA' ? 0 : 1) + x.n.length / 1000;  // сначала «гречка…», базовые USDA выше брендов
-  let base = words.length && BASE ? BASE.filter(hit).sort((a, b) => sc(a) - sc(b)).slice(0, 50) : [];
-  if (words.length > 1 && BASE && !base.length && !mine.length) {  // точного нет — показать, где совпало больше слов
-    const nh = x => { const t = nt(x); return words.filter(w => t.includes(w)).length; };
-    base = BASE.map(x => [x, nh(x)]).filter(a => a[1] > 0).sort((a, b) => b[1] - a[1] || sc(a[0]) - sc(b[0])).slice(0, 30).map(a => a[0]); }
-  const rec = (SH && SH.purpose === 'ing') ? [] : RECS.filter(r => !words.length || norm(r.n).includes(words.join(' '))).map(recItem);
-  return {mine, base, rec, recent};
+  const P = qPlan(q), hit = P ? x => qAll(P, x) : null;
+  const recent = P ? [] : PRODS.filter(x => x.ts).sort((a, b) => b.ts - a.ts).slice(0, 4);  // 16.11c: «🕘 Недавние» (просьба Данича msg 7489)
+  const mine = PRODS.filter(x => (!P || hit(x)) && !recent.includes(x)).sort((a, b) => (b.cnt || 0) - (a.cnt || 0)).slice(0, P ? 30 : 40);
+  const w0 = P ? P.toks[0].alts : [], sc = x => (w0.some(a => nt(x).startsWith(a)) ? 0 : 2) + (x.b === 'USDA' ? 0 : 1) + x.n.length / 1000;  // сначала «гречка…», базовые USDA выше брендов
+  let base = P && BASE ? BASE.filter(hit).sort((a, b) => sc(a) - sc(b)).slice(0, 50) : [], near = false;
+  if (P && BASE && !base.length) { base = qNear(P, BASE, 30); near = base.length > 0; }  // 10.12e: точного нет — «Похожие:»
+  const rec = (SH && SH.purpose === 'ing') ? [] : RECS.filter(r => !P || qAll(P, {n: r.n})).map(recItem);
+  return {mine, base, rec, recent, near};
 }
 /* ---------- рендер «Еда» ---------- */
 function bar(v, t, cls) { const p = t ? Math.min(100, v / t * 100) : 0; return '<div class="fbar"><i class="' + (v > t ? 'over' : cls || '') + '" style="width:' + p.toFixed(1) + '%"></i></div>'; }
@@ -1059,6 +1057,7 @@ function foodProds() {
   return h + '<div class="card">' + L.map(x => '<button class="fr" data-fx="prodedit" data-a="' + esc(x.id) + '"><span>' + esc(x.n) + (x.b ? '<small> · ' + esc(x.b) + '</small>' : '') + '<small class="sub"><br>' + Math.round(x.k) + ' ккал · Б' + n1(x.p) + ' Ж' + n1(x.f) + ' У' + n1(x.c) + ' на 100 г' + (x.code ? ' · 🏷 ' + esc(x.code) : '') + '</small></span><span class="sub">' + (x.cnt ? x.cnt + '×' : '') + '</span></button>').join('') + '</div>';
 }
 function renderFood() {
+  if (!BPF) { BPF = 1; setTimeout(() => { if (TAB === 'food') basePrefetch(); }, 1500); }
   const seg = [['day', 'Дневник'], ['prods', 'Продукты'], ['recs', 'Рецепты']];
   $('tabs').style.gridTemplateColumns = 'repeat(3,1fr)';
   $('tabs').innerHTML = seg.map(([k, l]) => '<button data-fv="' + k + '" class="' + (fv === k ? 'on' : '') + '">' + l + '</button>').join('');
@@ -1263,10 +1262,10 @@ function readRec() { if (!RED) return; const n = $('r-n'); if (n) RED.n = n.valu
   document.querySelectorAll('[data-ri]').forEach(i => { const x = RED.ing[+i.dataset.ri], v = rnum(i.value); if (x && v != null) x.g = v; }); }
 function foodBase() {
   const words = norm(pbQ).split(' ').filter(Boolean);
-  let list = []; if (BASE && words.length) list = searchList(pbQ).base;
+  let list = [], near = false; if (BASE && words.length) { const r = searchList(pbQ); list = r.base; near = r.near; }
   return '<div class="card"><h2>База продуктов</h2><div class="sub">' + (BASE ? BASE.length + ' позиций' + (BASEINFO ? ' (' + BASEINFO + ')' : '') : '24 тыс. позиций') + ': USDA (базовые продукты), магазины (Open Food Facts — сверяй с упаковкой), фастфуд (официальные таблицы сетей). Тап — в дневник.</div>'
     + '<input id="pb-q" style="margin-top:8px" placeholder="поиск: овсянка, Простоквашино, чизбургер…" value="' + esc(pbQ) + '" autocomplete="off"></div>'
-    + '<div class="card" id="pb-res">' + (!words.length ? '<div class="sub">Начни вводить название</div>' : !BASE ? bLine(null, 'pb-bprog') : list.length ? list.map(x => '<button class="fr" data-fx="bpick" data-a="' + esc(x.id) + '"><span>' + esc(x.n) + (x.b ? '<small> · ' + esc(x.b) + '</small>' : '') + '<small class="sub"><br>' + Math.round(x.k) + ' ккал · Б' + n1(x.p) + ' Ж' + n1(x.f) + ' У' + n1(x.c) + ' / 100 г' + (x.g ? ' · порция ' + Math.round(x.g) + ' г' : '') + '</small></span></button>').join('') : '<div class="sub">Ничего не нашлось</div>') + '</div>';
+    + '<div class="card" id="pb-res">' + (!words.length ? '<div class="sub">Начни вводить название</div>' : !BASE ? bLine(null, 'pb-bprog') : list.length ? (near ? '<div class="sub">Похожие:</div>' : '') + list.map(x => '<button class="fr" data-fx="bpick" data-a="' + esc(x.id) + '"><span>' + esc(x.n) + (x.b ? '<small> · ' + esc(x.b) + '</small>' : '') + '<small class="sub"><br>' + Math.round(x.k) + ' ккал · Б' + n1(x.p) + ' Ж' + n1(x.f) + ' У' + n1(x.c) + ' / 100 г' + (x.g ? ' · порция ' + Math.round(x.g) + ' г' : '') + '</small></span></button>').join('') : '<div class="sub">Ничего не нашлось</div>') + '</div>';
 }
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-fx],[data-pv]'); if (!b || TAB !== 'food') return; const d = b.dataset;
@@ -1474,8 +1473,7 @@ function bKinds() {
 }
 const bSorted = k => BSORT[k] || (BSORT[k] = k ? bSorted('').filter(x => bKind(x) === k) : BASE.slice().sort((a, b) => a._s < b._s ? -1 : a._s > b._s ? 1 : 0));
 const nt = x => x._s || norm(x.n + ' ' + (x.b || ''));
-function qHit(q) { const all = norm(q).split(' ').filter(Boolean), sw = all.filter(w => !STOPW.has(w)), words = (sw.length ? sw : all).map(stem);
-  return words.length ? x => { const t = nt(x); return words.every(w => t.includes(w)); } : null; }
+function qHit(q) { const P = qPlan(q); return P ? x => qAll(P, x) : null; }
 const shLi = (x, k) => '<button class="fr" data-sx="pick" data-k="' + k + '" data-a="' + esc(x.id) + '"><span>' + esc(x.n) + (x.b ? '<small> · ' + esc(x.b) + '</small>' : '') + '<small class="sub"><br>' + Math.round(x.k) + ' ккал · Б' + n1(x.p) + ' Ж' + n1(x.f) + ' У' + n1(x.c) + ' / 100 г</small></span>' + (x.last ? '<span class="sub">' + n1(x.last) + ' г</span>' : '') + '</button>';
 const shH = t => '<div class="sub" style="margin:8px 0 2px">' + t + '</div>';
 const shNone = (t, q) => '<div class="sub" style="margin-top:8px">' + t + '</div><button class="ghost" data-sx="new">＋ Добавить свой продукт' + (q && !/^\d+$/.test(q) ? ' «' + esc(q) + '»' : '') + '</button>';
@@ -1488,10 +1486,11 @@ function shBody(s) {
     return L.length ? shH('📖 Рецепты · КБЖУ на 100 г готового') + L.map(x => shLi(x, 'rec')).join('') : '<div class="sub" style="margin-top:8px">' + (q ? 'Такого рецепта нет.' : 'Рецептов пока нет — их заводят в Еда → Рецепты.') + '</div>'; }
   if (tab === 'b') {
     if (!BASE) { if (!s.bErr) shBase(); return bLine(s, 's-bprog'); }
-    const k = isCode ? '' : s.bk || '', w0 = stem(norm(q).split(' ')[0] || ''), L = bSorted(k).filter(x => !hit || hit(x));
+    let NL; const k = isCode ? '' : s.bk || '', w0 = stem(norm(q).split(' ')[0] || ''), L = bSorted(k).filter(x => !hit || hit(x));
     if (q && !isCode) L.sort((a, b) => (nt(a).startsWith(w0) ? 0 : 1) - (nt(b).startsWith(w0) ? 0 : 1));
     return '<div class="chips sc">' + bKinds().map(([v, l]) => '<button class="chip' + (k === v ? ' on' : '') + '" data-sx="bk" data-a="' + esc(v) + '">' + esc(l) + '</button>').join('') + '</div>'
       + (L.length ? shH(q ? 'Нашлось: ' + L.length : L.length + ' · по алфавиту, или впиши поиск') + shMore(L, 'base', s)
+        : !isCode && (NL = qNear(qPlan(q), bSorted(k), 30)).length ? shH('Похожие:') + NL.map(x => shLi(x, 'base')).join('') + shNone('Точно такого нет — может, это из похожих?', q)
         : shNone(isCode ? (isWeight(q) ? WMSG : 'Такого кода в базе нет — нажми «🏷 Найти по штрих-коду», поищу в Open Food Facts.') : 'Ничего не нашлось. Попробуй короче или другой раздел.', q));
   }
   if (!q) { const R = PRODS.filter(x => x.ts).map(x => [x, 'mine', x.ts]).concat(RECS.filter(r => r.ts && (r.ing || []).length).map(r => [recItem(r), 'rec', r.ts])).sort((a, b) => b[2] - a[2]).slice(0, 6),
@@ -1500,7 +1499,7 @@ function shBody(s) {
       + (R.length || F.length ? '' : '<div class="sub" style="margin-top:8px">Здесь появится то, что ты ешь. Пока найди поиском, полистай «🔎 База» или нажми 📷.</div>'); }
   const r = isCode ? {mine: PRODS.filter(hit), base: BASE ? BASE.filter(hit).slice(0, 20) : [], rec: []} : searchList(q);
   return (r.rec.length ? shH('📖 Рецепты') + r.rec.map(x => shLi(x, 'rec')).join('') : '') + (r.mine.length ? shH('📋 Мои продукты') + r.mine.map(x => shLi(x, 'mine')).join('') : '')
-    + (!BASE ? (s.bErr ? '' : shBase(), bLine(s, 's-bprog')) : r.base.length ? shH('🔎 База') + r.base.map(x => shLi(x, 'base')).join('') : '')
+    + (!BASE ? (s.bErr ? '' : shBase(), bLine(s, 's-bprog')) : r.base.length ? shH(r.near ? 'Похожие:' : '🔎 База') + r.base.map(x => shLi(x, 'base')).join('') : '')
     + (BASE && !r.rec.length && !r.mine.length && !r.base.length ? shNone(isCode ? (isWeight(q) ? WMSG : 'У тебя и в базе такого кода нет — нажми «🏷 Найти по штрих-коду», поищу в Open Food Facts.') : 'Ничего не нашлось. Попробуй короче или добавь свой.', q) : '');
 }
 function shList() { const r = $('s-res'); if (r && SH && SH.mode === 'search') r.innerHTML = shBody(SH); }
@@ -1619,7 +1618,7 @@ document.addEventListener('click', e => {
   if (d.sx === 'more') { SH.bn = (SH.bn || 60) + 60; shList(); }
 });
 /* ---------- 10.12d: база — фоновая загрузка, кэш в IndexedDB, сборка кусками ---------- */
-const BCV = 1, BCHUNK = 2000;
+const BCV = 2, BCHUNK = 2000;
 const yld = () => new Promise(r => setTimeout(r, 0));
 const idle = f => { try { if (window.requestIdleCallback) return requestIdleCallback(f, {timeout: 3000}); } catch (e) {} return setTimeout(f, 400); };
 function bProg(p) { BASEPCT = Math.max(BASEPCT, Math.min(100, Math.round(p))); const t = '🔎 База загружается… ' + BASEPCT + '%'; ['s-bprog', 'pb-bprog'].forEach(i => { const e = $(i); if (e) e.textContent = t; }); }
@@ -1648,14 +1647,14 @@ async function bBuild(txt, S, vt, p0) {
 }
 const bTag = v => '.' + v.slice(-4);
 function bSave(v, txt, b) { return bIdbReq('readwrite', st => st.put({v, txt, s: b.map(x => x._s).join('\n'), n: b.length, at: Date.now()}, 'base')).catch(() => {}); }
-function bReady() { BKS = null; BSORT = {}; bProg(100); shList(); pbRef(); }
+function bReady() { BKS = null; BSORT = {}; BRW = null; BRWP = null; idle(() => brwBuild()); bProg(100); shList(); pbRef(); }
 function pbRef() { const r = $('pb-res'); if (!r) return; const tmp = document.createElement('div'); tmp.innerHTML = foodBase(); const x = tmp.querySelector('#pb-res'); if (x) r.innerHTML = x.innerHTML; }
 async function baseBoot() {
   const t0 = Date.now(); bProg(2); let c = null;
   try { c = await bIdbReq('readonly', st => st.get('base')); } catch (e) {}
-  if (c && c.v && typeof c.txt === 'string' && typeof c.s === 'string') {
+  if (c && typeof c.v === 'string' && c.v.split('-')[0].slice(1) === String(BCV) && typeof c.txt === 'string' && typeof c.s === 'string') {
     try { bProg(15); const b = await bBuild(c.txt, c.s.split('\n'), bTag(c.v), 20); c = {v: c.v};
-      BASE = b; BASEV = c.v; BASEINFO = 'с телефона за ' + n1((Date.now() - t0) / 1000) + ' с'; bReady(); idle(() => bRevalidate(c.v)); return BASE; } catch (e) {}
+      BASE = b; BASEV = c.v; BASEINFO = 'с телефона за ' + n1((Date.now() - t0) / 1000) + ' с'; bReady(); setTimeout(() => idle(() => bRevalidate(c.v)), 8000); return BASE; } catch (e) {}
   }
   const r = await fetch('base.json'); if (!r.ok) throw new Error('база: HTTP ' + r.status);
   const txt = await r.text(); bProg(40); const v = await bVer(txt), b = await bBuild(txt, null, bTag(v), 45);
@@ -1666,7 +1665,61 @@ async function bRevalidate(v0) {
     const b = await bBuild(txt, null, bTag(v), 100); BASE = b; BASEV = v; BASEINFO += ' · обновлена'; bReady(); await bSave(v, txt, b); } catch (e) {}
 }
 function basePrefetch() { if (!BASE && !baseP) idle(() => { if (!BASE && !baseP) loadBase().catch(() => {}); }); }
-setTimeout(() => { let sp = ''; try { sp = location.search + ' ' + ((TG && TG.initDataUnsafe && TG.initDataUnsafe.start_param) || ''); } catch (e) {} if (TAB === 'food' && !/meds/.test(sp)) basePrefetch(); }, 1500);
+let BPF = 0;
+/* ---------- 10.12e: поиск — синонимы, транслит, «Похожие:»; быстрый старт — ключи облака одним запросом ---------- */
+const SYN = [['греческ', 'greek'], ['йогур', 'yogur', 'yoghur'], ['творог', 'творож', 'tvorog', 'cottage'], ['молок', 'молоч', 'milk'], ['сыр', 'cheese'], ['кефир', 'kefir'],
+  ['сметан', 'smetan'], ['шоколад', 'chocolat'], ['протеин', 'protein'], ['банан', 'banan'], ['яблок', 'apple'], ['куриц', 'курин', 'chicken'], ['гречк', 'гречнев', 'buckwheat'],
+  ['овсян', 'oatmeal'], ['хлеб', 'bread'], ['кофе', 'coffee'], ['мороже', 'icecream'], ['орех', 'nut'], ['арахис', 'peanut']];
+const CYR = 'абвгдежзийклмнопрстуфхцчшщъыьэюя', LAT = ['a', 'b', 'v', 'g', 'd', 'e', 'zh', 'z', 'i', 'y', 'k', 'l', 'm', 'n', 'o', 'p', 'r', 's', 't', 'u', 'f', 'kh', 'ts', 'ch', 'sh', 'shch', '', 'y', '', 'e', 'yu', 'ya'];
+const LAT2 = [['shch', 'щ'], ['sch', 'щ'], ['sh', 'ш'], ['ch', 'ч'], ['zh', 'ж'], ['kh', 'х'], ['ts', 'ц'], ['ya', 'я'], ['yu', 'ю'], ['yo', 'е'], ['ye', 'е'], ['ja', 'я'], ['ju', 'ю']];
+const LAT1 = {a: 'а', b: 'б', c: 'к', d: 'д', e: 'е', f: 'ф', g: 'г', h: 'х', i: 'и', j: 'й', k: 'к', l: 'л', m: 'м', n: 'н', o: 'о', p: 'п', q: 'к', r: 'р', s: 'с', t: 'т', u: 'у', v: 'в', w: 'в', x: 'кс', y: 'ы', z: 'з'};
+const toLat = s => Array.from(s, c => { const i = CYR.indexOf(c); return i < 0 ? c : LAT[i]; }).join('');
+function toCyr(s) { let o = ''; for (let i = 0; i < s.length;) { const d = LAT2.find(a => s.startsWith(a[0], i)); if (d) { o += d[1]; i += d[0].length; continue; }
+  const c = s[i]; o += c === 'y' && (i === 0 || i === s.length - 1 || 'aeiou'.includes(s[i - 1])) ? 'й' : LAT1[c] || c; i++; } return o; }
+let BRW = null, BRWP = null;
+const brw = () => BRW || new Set();
+function brwBuild() { if (BRWP || !BASE) return BRWP; const B0 = BASE; return BRWP = (async () => {
+  const bc = new Map(), tc = new Map(), nb = new Map(); B0.forEach(x => nb.set(x.b, (nb.get(x.b) || 0) + 1));
+  let j = 0; for (const [b, n] of nb) { for (const w of new Set(norm(b).split(' '))) if (w.length > 2 && !/\d/.test(w)) { const st = stem(w); bc.set(st, (bc.get(st) || 0) + n); } if (++j % 1000 === 0) await yld(); }
+  for (let i = 0; i < B0.length; i += 4000) { for (let k = i, e = Math.min(B0.length, i + 4000); k < e; k++) for (const w of new Set(B0[k]._s.split(' '))) { const st = stem(w); if (bc.has(st)) tc.set(st, (tc.get(st) || 0) + 1); } await yld(); }
+  if (B0 !== BASE) return; const R = new Set(); for (const [st, c] of bc) if (c * 4 >= (tc.get(st) || 0)) R.add(st); BRW = R; })().catch(() => {}); }
+function qPlan(q) {
+  const all = norm(q).split(' ').filter(Boolean), sw = all.filter(w => !STOPW.has(w)), ws = sw.length ? sw : all; if (!ws.length) return null;
+  const B = brw(), toks = ws.map(w => {
+    if (/\d/.test(w)) return {w: 2, alts: [w], re: new RegExp('(^| )' + w.replace(/[.%]/g, '\\$&') + '(?![\\d.])')};
+    const s = stem(w), tr = /[a-z]/.test(w) ? toCyr(w) : toLat(w), a = new Set([s, stem(tr)].filter(x => x.length > 1));
+    for (const g of SYN) if (g.some(m => [...a].some(x => x.startsWith(m) || (x.length >= 4 && m.startsWith(x))))) g.forEach(m => a.add(m));
+    const alts = [...a]; return {w: alts.some(x => B.has(x)) ? 3 : 1, alts};
+  });
+  return {toks};
+}
+const tkHit = (tk, t) => tk.re ? tk.re.test(t) : tk.alts.some(a => t.includes(a));
+const qAll = (P, x) => { const t = nt(x); return P.toks.every(tk => tkHit(tk, t)); };
+function qNear(P, L, n) {
+  if (!P || P.toks.length < 2) return [];
+  const c = []; for (const x of L) { const t = nt(x); let s = 0, m = 0, k = 0; P.toks.forEach((tk, i) => { if (tkHit(tk, t)) { s += tk.w; m++; k |= 1 << i; } }); if (m) c.push([x, m, s, k]); }
+  c.sort((a, b) => b[1] - a[1] || b[2] - a[2]); const top = c.slice(0, 600), per = {}, out = [];
+  for (const e of top) e.push(norm(e[0].n).split(' ').filter(w => w && !STOPW.has(w) && !P.toks.some(tk => tkHit(tk, w))).length);
+  top.sort((a, b) => b[1] - a[1] || b[2] - a[2] || a[4] - b[4] || (a[0].b === 'USDA' ? 0 : 1) - (b[0].b === 'USDA' ? 0 : 1) || a[0].n.length - b[0].n.length);
+  for (const e of top) { if (out.length >= n) break; if ((per[e[3]] = (per[e[3]] || 0) + 1) <= Math.ceil(n / 2)) out.push(e[0]); }
+  return out;
+}
+const BOOTK = new Set(['exlib', 'tpls', 'days', 'draft3', 'blk', 'feat', 'theme', 'cfg', 'prods', 'wt', 'steps', 'meas', 'recipes', 'bk_at', 'snaps', 'seeded1', 'cardio_live', 'rest_t']);
+for (let i = 0; i < 9; i++) BOOTK.add(monKey(dAdd(today(), -7 * i)));
+const BOOTM = new Map(), rawGet0 = rawGet, rawSet0 = rawSet, rawDel0 = rawDel;
+let BOOTB = null;
+if (CS) BOOTB = (async () => {
+  const get = async L => { const o = {}; for (let i = 0; i < L.length; i += 40) Object.assign(o, await rawGet0(L.slice(i, i + 40))); return o; };
+  try { const ks = [...BOOTK], a = await get(ks), part = []; ks.forEach(k => BOOTM.set(k, a[k] || ''));
+    ks.forEach(k => { const v = a[k]; if (v && v.charAt(0) === '§') for (let i = 1; i <= +v.slice(1); i++) part.push(k + '__' + i); });
+    if (part.length) { part.forEach(k => BOOTK.add(k)); const b = await get(part); part.forEach(k => BOOTM.set(k, b[k] || '')); }
+  } catch (e) { BOOTM.clear(); }
+  setTimeout(() => { BOOTM.clear(); BOOTB = null; }, 30000);
+})();
+rawGet = keys => BOOTB && keys.length && keys.every(k => BOOTK.has(k)) ? BOOTB.then(() => { if (!keys.every(k => BOOTM.has(k))) return rawGet0(keys);
+  const o = {}; keys.forEach(k => { o[k] = BOOTM.get(k); BOOTM.delete(k); }); return o; }) : rawGet0(keys);
+rawSet = (k, v) => { BOOTM.delete(k); return rawSet0(k, v); };
+rawDel = keys => { keys.forEach(k => BOOTM.delete(k)); return rawDel0(keys); };
 /* ================= 💊 Приём: курс лекарств — схема, отметки «выпила», календарь, анализы (02.12a) ================= */
 // Схема и анализы НЕ лежат в коде открытым текстом (страница публичная): они в <script id="medseed">, зашифрованы её Telegram ID,
 // при первом открытии расшифровываются и кладутся в её облако (ключ meds). Дальше всё живёт только у неё.
