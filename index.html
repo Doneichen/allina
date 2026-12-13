@@ -216,6 +216,14 @@ textarea{min-height:70px;resize:vertical}
 .camst{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;padding:3px 4px 3px 10px;border-radius:10px;border:1px solid var(--bad);font-size:12.5px}.camst[hidden]{display:none}.camst button{padding:3px 10px}
 .chips.sc{flex-wrap:nowrap;overflow-x:auto;margin:8px 0 0;padding-bottom:4px;scrollbar-width:none}.chips.sc::-webkit-scrollbar{display:none}.chips.sc .chip{flex:none;white-space:nowrap}.chip.on{background:var(--acc);color:#fff}
 .seg.st button{font-size:11.5px}
+/* 11.12a 🎥 видео техники */
+.exc .vh{display:inline-flex;align-items:center;gap:8px;flex:none}
+.vbtn{flex:none;width:40px;height:40px;min-width:40px;padding:0;border-radius:12px;background:var(--bg2);font-size:19px;line-height:1;display:inline-flex;align-items:center;justify-content:center;align-self:center}
+.vbtn:active{background:var(--acc2)}
+.vfl{display:block;margin-top:6px}
+.vfl input{margin-top:2px}
+input.vbad{border-color:var(--bad)}
+.verr{font-size:12px;margin-top:3px}
 </style>
 </head>
 <body>
@@ -241,7 +249,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* ================= хранилище: облако Telegram (≤4096 символов на ключ), иначе память браузера ================= */
 const TG = window.Telegram && window.Telegram.WebApp;
-const APP_V = '10.12f';  // версия файла — видно в шапке, чтобы отличать кэш от свежей
+const APP_V = '11.12a';  // версия файла — видно в шапке, чтобы отличать кэш от свежей
 const CS = TG && TG.CloudStorage && TG.isVersionAtLeast && TG.isVersionAtLeast('6.9') ? TG.CloudStorage : null;
 const PART = 4000;
 const K_EX='exlib', K_TPL='tpls', K_DAYS='days', K_DRAFT='draft3';   // ключи v3 (старые ex/tpl/idx/cur от v1–v2 не трогаем)
@@ -402,6 +410,40 @@ function lsTxt(load, s){ const S=(s||[]).filter(v=>v!=null&&String(v).trim()!=='
 const loadSave = l => isBW(l) ? '' : String(l || '').trim();
 const exInfo = n => EX.find(e=>e.n===n);
 const keyOf = d => 'w_'+d.replace(/-/g,'');
+
+/* ================= 🎥 видео техники (11.12a) ================= */
+// своя ссылка — поле «Ссылка на видео» в шаблоне: video у упражнения шаблона (облако tpls, уходит в резервную копию вместе с tpl);
+// пусто → встроенная из VIDEO_DEFAULTS (вшивает build.py из video-links.json). Название сравнивается без регистра, ё/е, знаков и лишних пробелов.
+const vidNorm = s => { s = String(s == null ? '' : s); if (s.normalize) s = s.normalize('NFC');
+  return s.toLowerCase().replace(/ё/g, 'е').replace(/[^0-9a-z\u00c0-\u024f\u0400-\u04ff\s]+/g, ' ').replace(/\s+/g, ' ').trim(); };
+const vidOk = u => { const s = String(u == null ? '' : u).trim(); if (!s || s.length > 600 || !/^https:\/\/[^\s/?#]+\S*$/i.test(s)) return '';
+  try { const x = new URL(s); return x.protocol === 'https:' && x.hostname.indexOf('.') > 0 && !x.username && !x.password ? s : ''; } catch (e) { return ''; } };
+const VID_ERR = 'Нужна ссылка, которая начинается с https://';
+const VIDEO_DEFAULTS = (m => { const o = {}; Object.keys(m).forEach(k => { const n = vidNorm(k), u = vidOk(m[k]); if (n && u && !o[n]) o[n] = u; }); return Object.freeze(o); })({"бицепс":"https://rutube.ru/video/d3e77a9605ad7b7d66c1e3f6b92a7361/","болгарский присед":"https://rutube.ru/video/13e994c9fc9d9816d8016426e7a1ad1b/","выпады":"https://rutube.ru/video/6bd79f4db816708a882866851502a69d/","отведение бедра резиной":"https://rutube.ru/video/b664636c10bb5bc05e9d566569246735/","отжимания ролл под бедрами":"https://rutube.ru/video/c9393398d1dc24713b5e83dc05b18d91/","планка":"https://rutube.ru/video/006fb9a23e9166d147c8f8e41ce61e43/","присед":"https://rutube.ru/video/13d933db32012e90bea249fef0e6028a/","румынская тяга":"https://rutube.ru/video/97b8625c525d2f676b1535bdab1f88ee/","трицепс":"https://rutube.ru/video/1ef88d4b17b55fc79a3f06bda9cadcfb/","тяга вертикальная":"https://rutube.ru/video/7f14031a445dbc67f6a633a42a858884/","тяга горизонтальная":"https://rutube.ru/video/800c03bc5783ed634c414a5e88849dc1/","ягодичный мостик":"https://rutube.ru/video/889521220f243cd41af51cd37c4d5bec/"});
+const vidLink = e => (e && vidOk(e.video)) || (e && VIDEO_DEFAULTS[vidNorm(e.n)]) || '';
+// упражнение тренировки → своя ссылка из её шаблона, потом из любого шаблона с таким же упражнением, потом встроенная
+function vidOf(n, tpl){ const own = t => { const e = ((t && t.ex) || []).find(y => y && y.n === n && vidOk(y.video)); return e ? vidOk(e.video) : ''; };
+  return own(TPL.find(t => t.name === tpl)) || TPL.map(own).find(Boolean) || vidLink({n}); }
+function vidOpen(u){ u = vidOk(u); if (!u) return false;
+  try { if (TG && (TG.initData || (TG.platform && TG.platform !== 'unknown'))) {
+    if (/^https:\/\/(t\.me|telegram\.me)\//i.test(u) && TG.openTelegramLink) { TG.openTelegramLink(u); return true; }
+    if (TG.openLink) { TG.openLink(u); return true; } } } catch (e) {}
+  try { window.open(u, '_blank', 'noopener'); } catch (e) {} return true; }
+const vidBtn = (n, u) => '<button class="vbtn" type="button" data-vurl="' + esc(u) + '" aria-label="' + esc('Видео техники: ' + n) + '" title="' + esc('Видео техники: ' + n) + '">🎥</button>';
+function vidField(e, i){ const v = e.video == null ? '' : String(e.video), bad = !!v.trim() && !vidOk(v);
+  return '<label class="sub vfl">Ссылка на видео' + (VIDEO_DEFAULTS[vidNorm(e.n)] ? ' · пусто — встроенная 🎥' : '')
+    + '<input type="url" data-tf="video" data-i="' + i + '" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="t-verr-' + i + '"'
+    + (bad ? ' class="vbad" aria-invalid="true"' : '') + ' value="' + esc(v) + '" placeholder="https://rutube.ru/… или vkvideo.ru/…"></label>'
+    + '<div class="verr bad" id="t-verr-' + i + '" role="alert"' + (bad ? '>' + VID_ERR : ' hidden>') + '</div>'; }
+// show=false (печатает) — ошибку только снимаем; show=true (ушла из поля / «Сохранить») — показываем
+function vidMark(inp, show){ const v = String(inp.value || '').trim(), bad = !!v && !vidOk(v); if (bad && !show) return false;
+  if (inp.classList) inp.classList.toggle('vbad', bad); try { inp.setAttribute('aria-invalid', bad ? 'true' : 'false'); } catch (er) {}
+  const el = $('t-verr-' + inp.dataset.i); if (el) { el.textContent = bad ? VID_ERR : ''; el.hidden = !bad; } return !bad; }
+// перед сохранением шаблона: ошибки под полями; в данных — только чистая https-ссылка, пустое поле — без ключа video (как у старых данных)
+function vidSaveCheck(t){ let ok = true, first = null;
+  document.querySelectorAll('[data-tf="video"]').forEach(inp => { if (!vidMark(inp, true)) { ok = false; if (!first) first = inp; } });
+  ((t && t.ex) || []).forEach(e => { if (!e || e.video == null) return; const v = vidOk(e.video); if (v) e.video = v; else if (String(e.video).trim()) ok = false; else delete e.video; });
+  if (first) try { first.focus(); } catch (er) {} return ok; }
 
 // тяжесть нагрузки: (х2) всегда выше обычной намотки, дальше — по верхним кг с бирок
 const BANDKG = {'ЭТ':6,'С-Я':7,'К1':15,'К2':25,'Ч':29,'Ф':39,'З':59};
@@ -761,9 +803,9 @@ function gymNew(){
       +(f.editing?'<div class="hint warn">Правишь тренировку '+esc(dmy(f.editing))+'. «Сохранить» заменит её.</div>':'')
       +'<div class="sub" style="margin-top:6px">Новое упражнение — подбери нагрузку так, чтобы последние 2 повтора давались тяжело, но с чистой техникой. Подставлено «как в прошлый раз». ✓ на подходе запускает отдых. «До отк.» — сколько повторов ещё могла бы сделать: 0 = отказ (RPE 10), 1 = RPE 9, 2 = RPE 8 — второе посчитается само. Черновик сохраняется сам.</div></div>'
     +'<div class="card">'+wuCard(f,'warmup','🔥 Разминка')+'</div>'
-    +f.ex.map((e,i)=>{ const h=hintAdj(progHint(e.n, e.reps, f.date, f.day), e, f), ok=e.ok||[], lx=lastOf(e.n, f.date, f.day), lp=lx?(lx.s||[]):(e.p||[]);
+    +f.ex.map((e,i)=>{ const h=hintAdj(progHint(e.n, e.reps, f.date, f.day), e, f), ok=e.ok||[], lx=lastOf(e.n, f.date, f.day), lp=lx?(lx.s||[]):(e.p||[]), vu=vidOf(e.n, f.tpl);
       if(!e.ld){ const P=lx?String(lx.load||'').split('/').map(z=>z.trim()):[]; e.ld=e.s.map((_,j)=>P.length>1&&P[j]&&P[j]!==P[0]?P[j]:''); }
-      return '<div class="card exc" data-i="'+i+'"><div class="n"><h3>'+(i+1)+'. '+esc(e.n)+'</h3><span class="sub">'+esc(e.reps||'')+'</span></div>'
+      return '<div class="card exc" data-i="'+i+'"><div class="n"><h3>'+(i+1)+'. '+esc(e.n)+'</h3>'+(vu?'<span class="vh"><span class="sub">'+esc(e.reps||'')+'</span>'+vidBtn(e.n,vu)+'</span>':'<span class="sub">'+esc(e.reps||'')+'</span>')+'</div>'
         +(e.swap?'<select data-swsel="'+i+'" style="margin-top:6px"><option value="">заменить на…</option>'+all.filter(nm=>nm!==e.n).map(nm=>'<option>'+esc(nm)+'</option>').join('')+'</select>':'')
         +(lx?'<div class="hint">было: '+esc(lsTxt(lx.load,lx.s)+' · '+dmy(lx.d))+'</div>':'')
         +(h?'<div class="hint '+(h.cls==='ok'?'up':h.cls)+'">'+esc(h.txt)+'</div>':'')
@@ -848,7 +890,7 @@ function tplView(){
   if(tplEd!=null && TPL[tplEd]){ const t=TPL[tplEd], all=allExNames();
     return '<h3>Шаблон</h3><input id="t-name" value="'+esc(t.name)+'">'
       +t.ex.map((e,i)=>'<div class="fex"><div class="n"><span>'+(i+1)+'. '+esc(e.n)+'</span><span class="acts"><button data-tup="'+i+'"'+(i?'':' disabled')+'>↑</button><button data-tdn="'+i+'"'+(i<t.ex.length-1?'':' disabled')+'>↓</button><button data-trm="'+i+'">✕</button></span></div>'
-        +'<div style="display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:6px;margin-top:6px"><label class="sub">повторы<input data-tf="reps" data-i="'+i+'" value="'+esc(e.reps)+'" placeholder="8-12"></label><label class="sub">подходы<input data-tf="sets" data-i="'+i+'" inputmode="numeric" value="'+esc(e.sets)+'"></label><label class="sub">нагрузка для старта<input data-tf="load" data-i="'+i+'" list="bandlist" value="'+esc(e.load||'')+'" placeholder="свой вес"></label></div></div>').join('')
+        +'<div style="display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:6px;margin-top:6px"><label class="sub">повторы<input data-tf="reps" data-i="'+i+'" value="'+esc(e.reps)+'" placeholder="8-12"></label><label class="sub">подходы<input data-tf="sets" data-i="'+i+'" inputmode="numeric" value="'+esc(e.sets)+'"></label><label class="sub">нагрузка для старта<input data-tf="load" data-i="'+i+'" list="bandlist" value="'+esc(e.load||'')+'" placeholder="свой вес"></label></div>'+vidField(e,i)+'</div>').join('')
       +'<div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:8px"><select id="t-add"><option value="">＋ упражнение…</option>'+all.map(nm=>'<option>'+esc(nm)+'</option>').join('')+'</select><button id="t-addc">своё</button></div>'
       +'<div id="t-own" style="display:none;margin-top:6px"><div style="display:grid;grid-template-columns:1fr auto;gap:6px"><input id="t-ownn" placeholder="название упражнения"><button class="pri" id="t-owngo">＋</button></div></div>'
       +'<button class="pri big" id="t-save">Сохранить шаблон</button><div class="smb"><button data-tback="1">Отмена</button>'+(TPL.length>1?'<button id="t-del">Удалить шаблон</button>':'')+'</div>';
@@ -858,7 +900,7 @@ function tplView(){
 }
 function readTpl(){ const t=TPL[tplEd]; if(!t) return; const nm=$('t-name'); if(nm && nm.value.trim()) t.name=nm.value.trim();
   document.querySelectorAll('[data-tf]').forEach(inp=>{ const e=t.ex[+inp.dataset.i], f=inp.dataset.tf; if(!e) return;
-    if(f==='sets'){ const x=parseInt(inp.value); if(x>0 && x<10) e.sets=x; } else e[f]=inp.value.trim(); }); }
+    if(f==='sets'){ const x=parseInt(inp.value); if(x>0 && x<10) e.sets=x; } else if(f==='video'){ const v=inp.value.trim(); if(v) e.video=v; else delete e.video; } else e[f]=inp.value.trim(); }); }
 
 /* ================= Мышцы ================= */
 const dAdd=(d,n)=>{ const t=new Date(d+'T12:00:00'); t.setDate(t.getDate()+n); return ymd(t); };
@@ -2220,8 +2262,11 @@ $('tstop').onclick=stopTimer;
 
 /* ================= события ================= */
 const app=$('app');
+// 11.12a 🎥: открываем видео и гасим клик — ни карточка, ни другие обработчики его не получают
+app.addEventListener('click', e=>{ const v=e.target && e.target.closest && e.target.closest('[data-vurl]'); if(!v) return; e.preventDefault(); e.stopPropagation(); if(e.stopImmediatePropagation) e.stopImmediatePropagation(); vidOpen(v.dataset.vurl); hap(); }, true);
 app.addEventListener('input', e=>{
   if(TAB!=='gym') return;
+  if(e.target && e.target.dataset && e.target.dataset.tf==='video'){ vidMark(e.target, false); return; }
   if(gv!=='new' || !DRAFT) return; const t=e.target, k=t.dataset&&t.dataset.k, box=t.closest('.exc');
   if(box && (k==='rp'||k==='rr')){ const j=t.dataset.j, o=box.querySelector('[data-k="'+(k==='rp'?'rr':'rp')+'"][data-j="'+j+'"]'); if(o) o.value=t.value.trim()===''?'':(k==='rp'?rirOf(t.value):rpeOf(t.value)); }
   readDom(); saveDraft();
@@ -2229,6 +2274,7 @@ app.addEventListener('input', e=>{
 app.addEventListener('change', async e=>{
   if(TAB!=='gym') return;
   const t=e.target;
+  if(t.dataset && t.dataset.tf==='video'){ vidMark(t, true); return; }
   if(t.id==='g-ex'){ gEx=t.value; gPi=null; renderGym(); return; }
   if(gv==='new' && DRAFT && t.dataset.k==='s'){ const bx=t.closest('.exc[data-i]'); if(bx){ readDom(); cmpExToast(+bx.dataset.i); } }
   if(gv==='new' && DRAFT){
@@ -2314,7 +2360,7 @@ app.addEventListener('click', async e=>{
     if(d.trm){ readTpl(); t.ex.splice(+d.trm,1); renderGym(); return; }
     if(b.id==='t-addc'){ $('t-own').style.display='block'; $('t-ownn').focus(); return; }
     if(b.id==='t-owngo'){ readTpl(); const n=$('t-ownn').value.trim(); if(!n) return toast('Впиши название'); if(!exInfo(n)){ EX.push({n, mus:{}}); await setJ(K_EX,EX); } t.ex.push({n, reps:'8-12', sets:2, load:''}); renderGym(); return; }
-    if(b.id==='t-save'){ readTpl(); if(TPL.some((x,i)=>i!==tplEd && x.name===t.name)) return toast('Шаблон с таким названием уже есть'); await setJ(K_TPL,TPL); tplEd=null; renderGym(); toast('Шаблон сохранён'); hap('ok'); return; }
+    if(b.id==='t-save'){ readTpl(); if(!vidSaveCheck(t)) return toast('Проверь ссылку на видео: только https://…'); if(TPL.some((x,i)=>i!==tplEd && x.name===t.name)) return toast('Шаблон с таким названием уже есть'); await setJ(K_TPL,TPL); tplEd=null; renderGym(); toast('Шаблон сохранён'); hap('ok'); return; }
     if(d.tback){ TPL=await getJ(K_TPL,TPL); tplEd=null; renderGym(); return; }
     if(b.id==='t-del'){ if(!(await ask('Удалить шаблон «'+t.name+'»? Тренировки в истории останутся.'))) return; TPL.splice(tplEd,1); await setJ(K_TPL,TPL); tplEd=null; renderGym(); return; }
   }
